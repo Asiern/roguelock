@@ -1,0 +1,28 @@
+CompileFlags:
+  Compiler: /Users/asier/.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32-elf-g++
+  Remove:
+    - -mlongcalls
+    - -mdisable-hardware-atomics
+    - -mfix-esp32-psram-cache-issue
+    - -mfix-esp32-psram-cache-strategy=*
+    - -mno-target-align
+    - -fstrict-volatile-bitfields
+    - -fno-tree-switch-conversion
+    - -fno-shrink-wrap
+    - -mtext-section-literals
+    - -freorder-blocks
+  Add:
+    - --target=xtensa-esp-elf
+    - -nostdinc
+    - -nostdinc++
+    - -isystem/Users/asier/.platformio/packages/toolchain-xtensa-esp-elf/xtensa-esp-elf/include/c++/15.2.0
+    - -isystem/Users/asier/.platformio/packages/toolchain-xtensa-esp-elf/xtensa-esp-elf/include/c++/15.2.0/xtensa-esp-elf/esp32
+    - -isystem/Users/asier/.platformio/packages/toolchain-xtensa-esp-elf/xtensa-esp-elf/include/c++/15.2.0/backward
+    - -isystem/Users/asier/.platformio/packages/toolchain-xtensa-esp-elf/lib/gcc/xtensa-esp-elf/15.2.0/include
+    - -isystem/Users/asier/.platformio/packages/toolchain-xtensa-esp-elf/lib/gcc/xtensa-esp-elf/15.2.0/include-fixed
+    - -isystem/Users/asier/.platformio/packages/toolchain-xtensa-esp-elf/xtensa-esp-elf/include
+    - -Wno-unknown-warning-option
+Diagnostics:
+  Suppress:
+    - drv_unknown_argument
+    - drv_unknown_argument_with_suggestion

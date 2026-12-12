@@ -1,0 +1,9 @@
+CompileFlags:
+  CompilationDatabase: build
+  Remove: [-fno-printf-return-value, -mfp16-format=*, -fno-reorder-functions]
+---
+If:
+  PathMatch: include/.*\.h
+CompileFlags:
+  Add: [-x, c++-header]
+  Remove: [-std=c99]

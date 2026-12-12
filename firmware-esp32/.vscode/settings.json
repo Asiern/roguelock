@@ -1,0 +1,7 @@
+{
+  "clangd.arguments": [
+    "--query-driver=/Users/asier/.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-*-elf-*",
+    "--compile-commands-dir=${workspaceFolder}",
+    "--header-insertion=never"
+  ]
+}
