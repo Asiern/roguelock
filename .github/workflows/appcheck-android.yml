@@ -3,6 +3,9 @@ name: AppCheck (Android)
 on:
   push:
     branches: [main]
+    # Any tag push also runs blench against the evaluated APK.
+    # Path filters don't apply to tag pushes.
+    tags: ["**"]
     paths:
       - "apps/android/**"
       - ".github/workflows/appcheck-android.yml"
@@ -20,6 +23,8 @@ jobs:
     name: Build release APK
     runs-on: [self-hosted, Linux]
     timeout-minutes: 30
+    outputs:
+      sha256: ${{ steps.stage.outputs.sha256 }}
     defaults:
       run:
         working-directory: apps/android
@@ -40,9 +45,11 @@ jobs:
         run: ./gradlew --no-daemon :app:assembleRelease
 
       - name: Stage APK
+        id: stage
         run: |
           mkdir -p "$RUNNER_TEMP/appcheck"
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/appcheck/app-release.apk"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/appcheck/app-release.apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -60,9 +67,57 @@ jobs:
       artifact-path: app-release.apk
       appcheck-version: v0.0.1-alpha.4
       expected-app-id: asiern.keychain
+      expected-sha256: ${{ needs.build.outputs.sha256 }}
       apkid: true
       sbom-output: sbom.json
       report-artifact-name: appcheck-android-report
     secrets:
       # Asiern/app-check is private: GITHUB_TOKEN can't read its releases.
       appcheck-token: ${{ secrets.APPCHECK_TOKEN }}
+
+  blench:
+    name: blench
+    # Only on tag pushes, and only once AppCheck has passed on this exact APK.
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, appcheck]
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 30
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: Keychain-release-apk
+          path: ${{ runner.temp }}/apk
+
+      - name: Verify APK is the one AppCheck evaluated
+        env:
+          APK: ${{ runner.temp }}/apk/app-release.apk
+          EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+        run: echo "$EXPECTED_SHA256  $APK" | sha256sum --check
+
+      - name: Download latest blench release
+        env:
+          # Asiern/blench is private: GITHUB_TOKEN can't read its releases.
+          # Same token as AppCheck; it must also have read access to Asiern/blench.
+          GH_TOKEN: ${{ secrets.APPCHECK_TOKEN }}
+          TOOL_DIR: ${{ runner.temp }}/blench
+        run: |
+          # Resolve "latest" once so the binary and checksums come from the same release.
+          tag="$(gh release view --repo Asiern/blench --json tagName --jq .tagName)"
+          echo "blench release: $tag"
+          mkdir -p "$TOOL_DIR"
+          gh release download "$tag" --repo Asiern/blench \
+            --pattern blench-linux-amd64.tar.gz --pattern SHA256SUMS --dir "$TOOL_DIR"
+          cd "$TOOL_DIR"
+          grep -Ex '[0-9a-f]{64} [ *]blench-linux-amd64\.tar\.gz' SHA256SUMS | sha256sum --check
+          tar -xzf blench-linux-amd64.tar.gz
+          echo "$TOOL_DIR" >> "$GITHUB_PATH"
+
+      - name: Run blench
+        env:
+          APK: ${{ runner.temp }}/apk/app-release.apk
+        # Placeholder: blench doesn't consume an APK yet. Replace with the
+        # real test (e.g. install $APK on the phone, then `blench run ...`).
+        run: |
+          blench --help
+          blench devices
