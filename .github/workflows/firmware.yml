@@ -1,0 +1,92 @@
+name: Firmware
+
+# Builds the Zephyr firmware only (not firmware-esp32 or firmware-swift-prototype).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Toolchains live outside the workspace so the self-hosted runner reuses them
+  # between runs. Each version gets its own directory; bump a version to rebuild.
+  CI_TOOLS: ${{ github.workspace }}/../../_roguelock-tools
+
+jobs:
+  zephyr:
+    name: Zephyr (nRF52840 DK)
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 60
+    env:
+      ZEPHYR_VERSION: v4.1.0
+      ZEPHYR_SDK_VERSION: 0.17.0
+      BOARD: nrf52840dk/nrf52840
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Set up Zephyr workspace and SDK
+        run: |
+          set -euo pipefail
+          mkdir -p "$CI_TOOLS"
+          tools="$(cd "$CI_TOOLS" && pwd)"
+          ws="$tools/zephyr-$ZEPHYR_VERSION"
+          venv="$tools/zephyr-$ZEPHYR_VERSION-venv"
+          sdk="$tools/zephyr-sdk-$ZEPHYR_SDK_VERSION"
+
+          # Serialize setup in case several runners share this machine.
+          exec 9>"$tools/zephyr.lock"
+          flock 9
+
+          if [ ! -f "$ws/.ready" ]; then
+            echo "::group::Zephyr $ZEPHYR_VERSION workspace (first run only)"
+            rm -rf "$ws" "$venv"
+            uv venv --python 3.12 "$venv"
+            uv pip install --python "$venv" west cmake ninja
+            "$venv/bin/west" init -m https://github.com/zephyrproject-rtos/zephyr \
+              --mr "$ZEPHYR_VERSION" "$ws"
+            (cd "$ws" && "$venv/bin/west" update --narrow --fetch-opt=--depth=1)
+            uv pip install --python "$venv" -r "$ws/zephyr/scripts/requirements-base.txt"
+            touch "$ws/.ready"
+            echo "::endgroup::"
+          fi
+
+          if [ ! -f "$sdk/.ready" ]; then
+            echo "::group::Zephyr SDK $ZEPHYR_SDK_VERSION (first run only)"
+            rm -rf "$sdk"
+            arch="$(uname -m)"
+            url="https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$ZEPHYR_SDK_VERSION/zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-${arch}_minimal.tar.xz"
+            curl -fsSL "$url" | tar -xJ -C "$tools"
+            "$sdk/setup.sh" -t arm-zephyr-eabi
+            touch "$sdk/.ready"
+            echo "::endgroup::"
+          fi
+
+          echo "$venv/bin" >> "$GITHUB_PATH"
+          echo "ZEPHYR_BASE=$ws/zephyr" >> "$GITHUB_ENV"
+          echo "ZEPHYR_SDK_INSTALL_DIR=$sdk" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: west build -p always -b "$BOARD" -d build/zephyr-nrf52840 firmware
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roguelock-zephyr-nrf52840dk
+          path: |
+            build/zephyr-nrf52840/zephyr/zephyr.hex
+            build/zephyr-nrf52840/zephyr/zephyr.elf
+            build/zephyr-nrf52840/zephyr/zephyr.bin
+          retention-days: 14
+
