@@ -1,0 +1,68 @@
+name: AppCheck (Android)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/android/**"
+      - ".github/workflows/appcheck-android.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: appcheck-android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build release APK
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35
+
+      # No signing config yet, so AGP emits app-release-unsigned.apk.
+      - name: Build
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Stage APK
+        run: |
+          mkdir -p "$RUNNER_TEMP/appcheck"
+          cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/appcheck/app-release.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Keychain-release-apk
+          path: ${{ runner.temp }}/appcheck/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  appcheck:
+    name: Evaluate release APK
+    needs: build
+    uses: Asiern/app-check/.github/workflows/appcheck.yml@v0.0.1-alpha.4
+    with:
+      artifact-name: Keychain-release-apk
+      artifact-path: app-release.apk
+      appcheck-version: v0.0.1-alpha.4
+      expected-app-id: asiern.keychain
+      apkid: true
+      sbom-output: sbom.json
+      report-artifact-name: appcheck-android-report
+    secrets:
+      # Asiern/app-check is private: GITHUB_TOKEN can't read its releases.
+      appcheck-token: ${{ secrets.APPCHECK_TOKEN }}
