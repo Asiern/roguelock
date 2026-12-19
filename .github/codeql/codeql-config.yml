@@ -1,0 +1,7 @@
+name: RogueLock CodeQL config
+
+queries:
+  # GitHub's standard security queries plus the extended (lower-precision) set.
+  - uses: security-extended
+  # Custom queries for the Android app (Kotlin/Java).
+  - uses: ./.github/codeql/queries/java
